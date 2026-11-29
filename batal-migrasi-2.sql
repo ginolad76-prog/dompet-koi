@@ -1,14 +1,16 @@
--- Membatalkan migrasi-2-log-undangan.sql. Data transaksi tidak tersentuh.
--- Tabel tx_log (isi lama transaksi) sengaja TIDAK dihapus supaya riwayat tidak hilang.
--- Kalau benar-benar yakin, hapus manual: drop table public.tx_log;
+-- Membatalkan migrasi-2.sql. Data transaksi tidak tersentuh.
+-- Tabel berisi data sengaja TIDAK dihapus (tx_log, recurring, kolom members.role),
+-- supaya riwayat dan daftar transaksi rutin tidak hilang. Hapus manual kalau benar-benar yakin:
+--   drop table public.tx_log; drop table public.recurring; alter table public.members drop column role;
 begin;
 
+-- Log perubahan
 drop trigger if exists tx_log_trg on public.transactions;
 drop function if exists public.log_tx_change();
 drop function if exists public.restore_tx(bigint);
-drop table if exists public.join_attempts;
 
--- join_household versi lama (kode tidak berganti, tanpa batas percobaan).
+-- Kode undangan: versi lama (kode tidak berganti, tanpa batas percobaan)
+drop table if exists public.join_attempts;
 create or replace function public.join_household(p_code text, p_display text) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare h uuid;
@@ -21,6 +23,29 @@ begin
     on conflict (household_id, user_id) do nothing;
   return h;
 end $$;
+
+-- Peran: kembali ke aturan lama (semua anggota boleh semuanya)
+drop policy if exists tx_read on public.transactions;
+drop policy if exists tx_ins on public.transactions;
+drop policy if exists tx_upd on public.transactions;
+drop policy if exists tx_del on public.transactions;
+drop policy if exists tx_all on public.transactions;
+create policy tx_all on public.transactions for all
+  using (public.is_member(household_id)) with check (public.is_member(household_id));
+drop policy if exists bud_read on public.budgets;
+drop policy if exists bud_write on public.budgets;
+drop policy if exists bud_all on public.budgets;
+create policy bud_all on public.budgets for all
+  using (public.is_member(household_id)) with check (public.is_member(household_id));
+drop policy if exists hh_update on public.households;
+create policy hh_update on public.households for update using (public.is_member(id)) with check (public.is_member(id));
+drop function if exists public.set_member_role(uuid, text);
+-- recurring masih memakai can_write; ganti dulu ke is_member sebelum fungsinya dihapus.
+drop policy if exists rec_write on public.recurring;
+create policy rec_write on public.recurring for all using (public.is_member(household_id)) with check (public.is_member(household_id));
+drop function if exists public.can_write(uuid);
+drop function if exists public.is_owner(uuid);
+drop function if exists public.my_role(uuid);
 
 -- Pembatasan kolom members (langkah 1) tidak dibatalkan: itu perbaikan keamanan.
 commit;
