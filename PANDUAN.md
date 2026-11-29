@@ -65,10 +65,10 @@ Langkah ini membuat tautan konfirmasi di email pendaftaran kembali ke website ka
 
 ## Isi website
 
-- **Ringkasan**: pengeluaran keluarga dibandingkan batas Rp9 juta per bulan, omzet Toko Teh dibandingkan target Rp1 juta per hari, uang keluarga per kategori, dan sisa pinjaman mama.
+- **Ringkasan**: pengeluaran keluarga dibandingkan batas bulanan, omzet Toko Teh dibandingkan target harian, uang keluarga per kategori, dan sisa pinjaman.
 - **Catat**: pilih Keluarga atau Toko Teh, uang keluar atau masuk, lalu jumlah, kategori, tanggal, dan catatan.
 - **Riwayat**: semua catatan per bulan, lengkap dengan siapa yang mencatat. Catatan juga bisa dihapus dari sini.
-- **Anggaran**: batas bulanan per kategori keluarga. Sudah terisi Cicilan mama Rp1.400.000 dan Langganan (Claude dll) Rp500.000.
+- **Anggaran**: batas bulanan per kategori keluarga, diisi sendiri.
 - **Atur**: kode undangan, nama panggilan, target bulanan, target harian, dan total pinjaman.
 
 Paket gratis Supabase cukup untuk pemakaian keluarga. Satu hal yang perlu diingat: project gratis akan dijeda kalau tidak dipakai selama 7 hari. Selama website dibuka setiap hari, project tetap aktif.

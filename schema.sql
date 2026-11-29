@@ -7,9 +7,9 @@ create table if not exists public.households (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   invite_code text unique not null default upper(substr(md5(random()::text), 1, 6)),
-  family_target bigint not null default 9000000,     -- batas pengeluaran keluarga per bulan
-  shop_daily_target bigint not null default 1000000, -- target omzet toko per hari
-  loan_total bigint not null default 100000000,      -- pinjaman mama
+  family_target bigint not null default 0,     -- batas pengeluaran keluarga per bulan (diisi di menu Atur)
+  shop_daily_target bigint not null default 0, -- target omzet toko per hari (diisi di menu Atur)
+  loan_total bigint not null default 0,      -- total pinjaman (diisi di menu Atur)
   created_at timestamptz not null default now()
 );
 
@@ -80,8 +80,8 @@ begin
   insert into households (name) values (coalesce(nullif(trim(p_name), ''), 'Keluarga')) returning id into h;
   insert into members (household_id, user_id, display_name) values (h, auth.uid(), coalesce(nullif(trim(p_display), ''), 'Anggota'));
   insert into budgets (household_id, category, amount) values
-    (h, 'Cicilan mama', 1400000),
-    (h, 'Langganan (Claude dll)', 500000);
+    (h, 'Cicilan mama', 0),
+    (h, 'Langganan (Claude dll)', 0);
   return h;
 end $$;
 
