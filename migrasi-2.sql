@@ -191,4 +191,39 @@ end $$;
 revoke all on function public.remove_member(uuid) from public, anon;
 grant execute on function public.remove_member(uuid) to authenticated;
 
+-- 8. Tabungan (umroh, sekolah, dana darurat): target + jumlah terkumpul.
+create table if not exists public.goals (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households on delete cascade,
+  name text not null,
+  target bigint not null check (target > 0),
+  saved bigint not null default 0 check (saved >= 0),
+  is_emergency boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- 9. Utang-piutang: kita pinjam ke orang (utang) atau orang pinjam ke kita (piutang).
+create table if not exists public.debts (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households on delete cascade,
+  person text not null,
+  direction text not null check (direction in ('utang', 'piutang')),
+  amount bigint not null check (amount > 0),
+  paid bigint not null default 0 check (paid >= 0),
+  due_date date,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+do $$ declare t text; begin
+  foreach t in array array['goals', 'debts'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_read', t);
+    execute format('drop policy if exists %I on public.%I', t || '_write', t);
+    execute format('create policy %I on public.%I for select using (public.is_member(household_id))', t || '_read', t);
+    execute format('create policy %I on public.%I for all using (public.can_write(household_id)) with check (public.can_write(household_id))', t || '_write', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated, service_role', t);
+  end loop;
+end $$;
+
 commit;

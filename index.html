@@ -221,8 +221,10 @@ async function loadAll(){
     S.sb.from("transactions").select("book,kind,amount").eq("household_id",S.hh.id).gte("tx_date",pa).lt("tx_date",a)]);
   for(const r of [tx,mem,bud,loan,hh,prev])if(r.error){toast(errMsg(r.error));}
   if(hh.data)S.hh=hh.data;
-  const rec=await S.sb.from("recurring").select("*").eq("household_id",S.hh.id).order("day_of_month");
-  S.rec=rec.error?null:rec.data; // null = tabel belum ada (migrasi-2 belum dijalankan)
+  const [rec,goals,debts]=await Promise.all([S.sb.from("recurring").select("*").eq("household_id",S.hh.id).order("day_of_month"),
+    S.sb.from("goals").select("*").eq("household_id",S.hh.id).order("created_at"),S.sb.from("debts").select("*").eq("household_id",S.hh.id).order("created_at")]);
+  // null = tabel belum ada (migrasi-2 belum dijalankan): fiturnya disembunyikan.
+  S.rec=rec.error?null:rec.data;S.goals=goals.error?null:goals.data;S.debts=debts.error?null:debts.data;
   const me=(mem.data||[]).find(m=>m.user_id===S.user.id);
   S.role=me&&me.role||"penuh";S.hasRoles=!!(me&&"role" in me);S.roles=Object.fromEntries((mem.data||[]).map(m=>[m.user_id,m.role||"penuh"]));
   const ps=f=>(prev.data||[]).filter(f).reduce((s,t)=>s+Number(t.amount),0);
@@ -453,14 +455,53 @@ function viewHistory(){
 }
 
 /* ---------- anggaran ---------- */
+function moneyInput(id,ph){return h("input",{id,inputmode:"numeric",placeholder:ph||"0",oninput(){const n=digits(this.value);this.value=n?n.toLocaleString("id-ID"):""}})}
+function bookSeg(bk){const opts=[["keluarga","Keluarga"],["toko","Toko"],...(S.goals?[["tabungan","Tabungan"]]:[]),...(S.debts?[["utang","Utang"]]:[])];
+  return h("div",{class:"seg",role:"group","aria-label":"Bagian"},opts.map(([v,l])=>h("button",{type:"button","aria-pressed":String(bk===v),onclick(){S.bbook=v;viewBudget()}},l)))}
+async function saveRow(table,op,row,id,msg){const qy=op==="insert"?S.sb.from(table).insert(row):op==="update"?S.sb.from(table).update(row).eq("id",id):S.sb.from(table).delete().eq("id",id);
+  const {error}=await qy;if(error)return toast(errMsg(error));await loadAll();toast(msg);viewBudget()}
+function confirmBtn(label,fn){return h("button",{type:"button",class:"del",style:"border:none;background:none;color:var(--bad);cursor:pointer;min-height:32px",onclick(){if(!this.dataset.ok){this.dataset.ok=1;this.textContent="Tekan lagi";return}fn()}},label)}
+function viewGoals(){
+  const ro=S.role==="lihat";
+  const rows=S.goals.map(g=>{const amt=moneyInput("g-"+g.id,"jumlah");return h("div",{class:"cat-row",style:"padding:10px 0;border-bottom:1px solid var(--line)"},
+    h("div",{class:"row between"},h("b",{text:g.name+(g.is_emergency?" (dana darurat)":"")}),h("span",{class:"num small",text:`${short(g.saved)} / ${short(g.target)}`})),meter(Number(g.saved),Number(g.target)),
+    g.saved<g.target?h("p",{class:"small muted",text:`Kurang ${rp(g.target-g.saved)}.`}):h("p",{class:"small",style:"color:var(--good)",text:"Tercapai!"}),
+    ro?null:h("div",{class:"row"},amt,h("button",{type:"button",class:"btn",style:"min-height:40px",onclick(){const n=digits(amt.value);if(n)saveRow("goals","update",{saved:Number(g.saved)+n},g.id,"Disetor ke "+g.name)}},"Setor"),
+      h("button",{type:"button",class:"btn ghost",style:"min-height:40px",onclick(){const n=digits(amt.value);if(n)saveRow("goals","update",{saved:Math.max(0,Number(g.saved)-n)},g.id,"Diambil dari "+g.name)}},"Ambil")),
+    ro?null:confirmBtn("Hapus tabungan",()=>saveRow("goals","delete",null,g.id,"Tabungan dihapus.")))});
+  const name=h("input",{id:"gname",placeholder:"mis. Umroh, Sekolah anak"}),tgt=moneyInput("gtgt"),em=h("input",{id:"gem",type:"checkbox",style:"width:auto"});
+  mount(h("h1",{text:"Tabungan"}),bookSeg("tabungan"),
+    h("p",{class:"small muted",text:"Catat setoran ke tiap tabungan. Ini tidak mengurangi saldo keluarga; kalau uangnya dari belanja bulanan, catat juga di Catat."}),
+    h("div",{class:"card",style:"gap:0"},rows.length?rows:h("p",{class:"empty",text:"Belum ada tabungan."})),
+    ro?null:h("form",{class:"card",onsubmit(e){e.preventDefault();if(!name.value.trim()||!digits(tgt.value))return toast("Isi nama dan target.");
+      saveRow("goals","insert",{household_id:S.hh.id,name:name.value.trim(),target:digits(tgt.value),is_emergency:em.checked},null,"Tabungan dibuat.")}},
+      h("h2",{text:"Tabungan baru"}),h("label",{for:"gname"},"Nama",name),h("label",{for:"gtgt"},"Target (Rp)",tgt),h("label",{for:"gem",class:"row"},em,"Ini dana darurat"),h("button",{class:"btn",type:"submit"},"Buat")));
+}
+function viewDebts(){
+  const ro=S.role==="lihat",f=S.dform=S.dform||{dir:"utang"};
+  const tot=d=>S.debts.filter(x=>x.direction===d).reduce((s,x)=>s+Math.max(0,x.amount-x.paid),0);
+  const rows=S.debts.map(d=>{const left=Math.max(0,d.amount-d.paid),pay=moneyInput("d-"+d.id,"bayar"),late=d.due_date&&left&&d.due_date<today();
+    return h("div",{class:"tx"},h("span",{class:"cat",text:`${d.direction==="utang"?"Kita utang ke":"Piutang dari"} ${d.person}`}),h("span",{class:"num amt "+(d.direction==="piutang"?"masuk":""),text:left?rp(left):"Lunas"}),
+      h("div",{class:"meta"},h("span",{text:`dari ${short(d.amount)}`}),d.due_date?h("span",{style:late?"color:var(--bad)":null,text:(late?"· lewat jatuh tempo ":"· jatuh tempo ")+d.due_date}):null,d.note?h("span",{text:"· "+d.note}):null),
+      ro?null:h("div",{class:"row",style:"grid-column:1/-1"},left?[pay,h("button",{type:"button",class:"btn",style:"min-height:40px",onclick(){const n=digits(pay.value);if(n)saveRow("debts","update",{paid:Math.min(Number(d.amount),Number(d.paid)+n)},d.id,"Pembayaran dicatat.")}},"Bayar")]:null,
+        confirmBtn("Hapus",()=>saveRow("debts","delete",null,d.id,"Dihapus."))))});
+  const person=h("input",{id:"dp",placeholder:"Nama orang"}),amt=moneyInput("da"),due=h("input",{id:"dd",type:"date"}),note=h("input",{id:"dn",placeholder:"opsional"});
+  mount(h("h1",{text:"Utang-piutang"}),bookSeg("utang"),
+    h("div",{class:"grid2"},h("div",{class:"card"},h("p",{class:"small muted",text:"Kita utang"}),h("div",{class:"big",text:short(tot("utang"))})),h("div",{class:"card"},h("p",{class:"small muted",text:"Orang utang ke kita"}),h("div",{class:"big",style:"color:var(--good)",text:short(tot("piutang"))}))),
+    h("div",{class:"card",style:"gap:0"},rows.length?rows:h("p",{class:"empty",text:"Belum ada catatan utang-piutang."})),
+    ro?null:h("form",{class:"card",onsubmit(e){e.preventDefault();if(!person.value.trim()||!digits(amt.value))return toast("Isi nama dan jumlah.");
+      saveRow("debts","insert",{household_id:S.hh.id,person:person.value.trim(),direction:f.dir,amount:digits(amt.value),due_date:due.value||null,note:note.value.trim()||null},null,"Tercatat.")}},
+      h("h2",{text:"Catat baru"}),h("div",{class:"seg",role:"group"},[["utang","Kita pinjam"],["piutang","Orang pinjam"]].map(([v,l])=>h("button",{type:"button","aria-pressed":String(f.dir===v),onclick(){f.dir=v;viewDebts()}},l))),
+      h("label",{for:"dp"},"Nama",person),h("label",{for:"da"},"Jumlah (Rp)",amt),h("div",{class:"grid2"},h("label",{for:"dd"},"Jatuh tempo",due),h("label",{for:"dn"},"Catatan",note)),h("button",{class:"btn",type:"submit"},"Simpan")));
+}
 function viewBudget(){
-  const bk=S.bbook||"keluarga";const cats=CATS[bk].keluar;const vals={...S.budgets};
+  let bk=S.bbook||"keluarga";if(bk==="tabungan"&&S.goals)return viewGoals();if(bk==="utang"&&S.debts)return viewDebts();
+  if(bk!=="toko")bk="keluarga";const cats=CATS[bk].keluar;const vals={...S.budgets};
   const total=()=>cats.reduce((s,c)=>s+(vals[c]||0),0);
   const totEl=h("strong",{class:"num"});const upd=()=>{const t=total(),tg=bk==="keluarga"?Number(S.hh.family_target):Infinity;totEl.textContent=rp(t);totEl.style.color=t>tg?"var(--bad)":"";};
   const rows=cats.map(c=>h("label",{for:"b-"+c},c,h("input",{id:"b-"+c,inputmode:"numeric",value:vals[c]?vals[c].toLocaleString("id-ID"):"",placeholder:"0",oninput(){const n=digits(this.value);vals[c]=n;this.value=n?n.toLocaleString("id-ID"):"";upd()}})));
   const btn=h("button",{class:"btn",type:"submit",text:"Simpan anggaran",disabled:S.role!=="penuh"});
-  mount(h("h1",{text:"Anggaran"}),
-    h("div",{class:"seg",role:"group","aria-label":"Buku"},[["keluarga","Keluarga"],["toko","Toko Teh"]].map(([v,l])=>h("button",{type:"button","aria-pressed":String(bk===v),onclick(){S.bbook=v;viewBudget()}},l))),
+  mount(h("h1",{text:"Anggaran"}),bookSeg(bk),
     h("p",{class:"muted small",text:bk==="keluarga"?`Batas per kategori setiap bulan. Totalnya sebaiknya di bawah ${rp(S.hh.family_target)}.`:"Batas belanja toko per kategori setiap bulan."}),
     h("form",{class:"card",async onsubmit(e){e.preventDefault();btn.disabled=true;
       const rowsUp=cats.map(c=>({household_id:S.hh.id,category:c,amount:vals[c]||0}));

@@ -45,6 +45,15 @@ drop function if exists public.remove_member(uuid);
 -- recurring masih memakai can_write; ganti dulu ke is_member sebelum fungsinya dihapus.
 drop policy if exists rec_write on public.recurring;
 create policy rec_write on public.recurring for all using (public.is_member(household_id)) with check (public.is_member(household_id));
+-- goals & debts juga memakai can_write: ganti ke is_member dulu. Tabelnya dibiarkan (berisi data).
+do $$ declare t text; begin
+  foreach t in array array['goals', 'debts'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('drop policy if exists %I on public.%I', t || '_write', t);
+      execute format('create policy %I on public.%I for all using (public.is_member(household_id)) with check (public.is_member(household_id))', t || '_write', t);
+    end if;
+  end loop;
+end $$;
 drop function if exists public.can_write(uuid);
 drop function if exists public.is_owner(uuid);
 drop function if exists public.my_role(uuid);
