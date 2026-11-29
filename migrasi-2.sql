@@ -221,8 +221,39 @@ create table if not exists public.debts (
   created_at timestamptz not null default now()
 );
 
+-- 10. Rekening/dompet (tunai, bank, e-wallet), transfer antar rekening, kategori sendiri.
+create table if not exists public.accounts (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households on delete cascade,
+  name text not null,
+  opening bigint not null default 0, -- saldo awal saat mulai dicatat
+  created_at timestamptz not null default now()
+);
+create table if not exists public.transfers (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households on delete cascade,
+  from_account uuid not null references public.accounts on delete cascade,
+  to_account uuid not null references public.accounts on delete cascade,
+  amount bigint not null check (amount > 0),
+  tx_date date not null default current_date,
+  note text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.categories (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households on delete cascade,
+  book text not null check (book in ('keluarga', 'toko')),
+  kind text not null check (kind in ('keluar', 'masuk')),
+  name text not null,
+  icon text,
+  unique (household_id, book, kind, name)
+);
+alter table public.transactions add column if not exists account_id uuid references public.accounts on delete set null;
+alter table public.transactions add column if not exists qty int check (qty is null or qty >= 0); -- jumlah cup untuk omzet
+alter table public.transactions add column if not exists photo_path text; -- foto nota di storage "nota"
+
 do $$ declare t text; begin
-  foreach t in array array['goals', 'debts'] loop
+  foreach t in array array['goals', 'debts', 'accounts', 'transfers', 'categories'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists %I on public.%I', t || '_read', t);
     execute format('drop policy if exists %I on public.%I', t || '_write', t);
@@ -231,5 +262,18 @@ do $$ declare t text; begin
     execute format('grant select, insert, update, delete on public.%I to authenticated, service_role', t);
   end loop;
 end $$;
+
+-- 11. Foto nota: tempat simpan pribadi "nota". File disimpan di folder <household_id>/...,
+--     hanya anggota rumah tangga itu yang bisa melihat atau menambah.
+insert into storage.buckets (id, name, public) values ('nota', 'nota', false) on conflict (id) do nothing;
+drop policy if exists nota_read on storage.objects;
+drop policy if exists nota_insert on storage.objects;
+drop policy if exists nota_delete on storage.objects;
+create policy nota_read on storage.objects for select to authenticated
+  using (bucket_id = 'nota' and public.is_member(((storage.foldername(name))[1])::uuid));
+create policy nota_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'nota' and public.can_write(((storage.foldername(name))[1])::uuid));
+create policy nota_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'nota' and public.is_owner(((storage.foldername(name))[1])::uuid));
 
 commit;

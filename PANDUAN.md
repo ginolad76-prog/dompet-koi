@@ -72,3 +72,10 @@ Langkah ini membuat tautan konfirmasi di email pendaftaran kembali ke website ka
 - **Atur**: kode undangan, nama panggilan, target bulanan, target harian, dan total pinjaman.
 
 Paket gratis Supabase cukup untuk pemakaian keluarga. Satu hal yang perlu diingat: project gratis akan dijeda kalau tidak dipakai selama 7 hari. Selama website dibuka setiap hari, project tetap aktif.
+
+## Fitur tambahan (migrasi-2)
+
+Sekali saja: buka Supabase > SQL Editor > New query, tempel seluruh isi `docs/migrasi-2.sql`, tekan Run.
+Setelah itu muncul: peran anggota, log perubahan + Kembalikan, transaksi rutin, tabungan, utang-piutang, rekening, transfer, kategori sendiri, foto nota, jumlah cup, bintang dan tanda sudah dicek.
+
+Membatalkan: jalankan `docs/batal-migrasi-2.sql` dengan cara yang sama. Data transaksi tidak tersentuh.
