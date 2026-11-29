@@ -66,6 +66,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .tx .amt.masuk{color:var(--good)}
 .tx .meta{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--muted)}
 .tx .del{border:none;background:none;color:var(--bad);font-size:12.5px;cursor:pointer;padding:4px 0;min-height:32px}
+.tx .del.edit{color:var(--koi);margin-right:12px}
 .day{font:500 12px var(--f-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-top:6px}
 .cat-row{display:grid;gap:6px}
 .icons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
@@ -219,7 +220,7 @@ const ICONS={
   atur:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'};
 const TABS=[["ringkasan","Ringkasan"],["riwayat","Riwayat"],["catat","Catat"],["anggaran","Anggaran"],["atur","Atur"]];
 function renderShell(){
-  tabsEl.hidden=false;tabsEl.replaceChildren(...TABS.map(([k,l])=>{const b=h("button",{type:"button",class:k==="catat"?"add":null,onclick(){S.tab=k;render();scrollTo(0,0)}});b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;b.append(l);b.dataset.k=k;return b}));
+  tabsEl.hidden=false;tabsEl.replaceChildren(...TABS.map(([k,l])=>{const b=h("button",{type:"button",class:k==="catat"?"add":null,onclick(){if(S.form.id)S.form={book:S.form.book,kind:S.form.kind};S.tab=k;render();scrollTo(0,0)}});b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;b.append(l);b.dataset.k=k;return b}));
   render();
 }
 function render(){
@@ -277,16 +278,19 @@ function viewAdd(){
   const date=h("input",{id:"date",type:"date",value:f.date||today(),onchange(){f.date=this.value}});
   const note=h("input",{id:"note",placeholder:"opsional",value:f.note||"",oninput(){f.note=this.value}});
   const seg=(key,opts)=>h("div",{class:"seg",role:"group"},opts.map(([v,l])=>h("button",{type:"button","aria-pressed":String(f[key]===v),onclick(){f[key]=v;viewAdd()}},l)));
-  const btn=h("button",{class:"btn",type:"submit",text:"Simpan"});
-  mount(h("h1",{text:"Catat"}),
+  const btn=h("button",{class:"btn",type:"submit",text:f.id?"Simpan perubahan":"Simpan"});
+  const done=()=>{S.form={book:f.book,kind:f.kind};S.tab="riwayat";render()};
+  mount(h("h1",{text:f.id?"Ubah catatan":"Catat"}),
     h("form",{class:"card",async onsubmit(e){e.preventDefault();if(!f.amt){amt.focus();return toast("Isi jumlahnya dulu.")}
       btn.disabled=true;
-      const {error}=await S.sb.from("transactions").insert({household_id:S.hh.id,book:f.book,kind:f.kind,amount:f.amt,category:f.cat,note:(f.note||"").trim()||null,tx_date:f.date||today()});
+      const row={book:f.book,kind:f.kind,amount:f.amt,category:f.cat,note:(f.note||"").trim()||null,tx_date:f.date||today()};
+      const {error}=f.id?await S.sb.from("transactions").update(row).eq("id",f.id):await S.sb.from("transactions").insert({household_id:S.hh.id,...row});
       btn.disabled=false;if(error)return toast(errMsg(error));
-      toast("Tersimpan: "+f.cat+" "+rp(f.amt));f.amt=0;f.note="";await loadAll();viewAdd();}},
+      toast((f.id?"Diubah: ":"Tersimpan: ")+f.cat+" "+rp(f.amt));await loadAll();if(f.id)return done();f.amt=0;f.note="";viewAdd();}},
       seg("book",[["keluarga","Keluarga"],["toko","Toko Teh"]]),
       seg("kind",[["keluar","Uang keluar"],["masuk","Uang masuk"]]),
-      quick,amt,h("div",{class:"small muted",text:"Kategori"}),cat,h("div",{class:"grid2"},h("label",{for:"date"},"Tanggal",date),h("label",{for:"note"},"Catatan",note)),btn));
+      f.id?null:quick,amt,h("div",{class:"small muted",text:"Kategori"}),cat,h("div",{class:"grid2"},h("label",{for:"date"},"Tanggal",date),h("label",{for:"note"},"Catatan",note)),btn,
+      f.id?h("button",{type:"button",class:"btn ghost",onclick:done},"Batal"):null));
   if(!f.amt)setTimeout(()=>amt.focus(),50);
 }
 
@@ -300,12 +304,19 @@ function viewHistory(){
       ...ts.map(t=>h("div",{class:"tx"},h("span",{class:"cat",text:t.category}),h("span",{class:"num amt "+t.kind,text:(t.kind==="masuk"?"+":"−")+rp(t.amount)}),
         h("div",{class:"meta"},h("span",{class:"pill "+t.book,text:t.book==="toko"?"toko":"keluarga"}),h("span",{text:S.members[t.created_by]||"Anggota"}),t.note?h("span",{text:"· "+t.note}):null,
           S.confirmId===t.id?h("span",{class:"confirm"},h("button",{type:"button",class:"btn danger",style:"min-height:36px",async onclick(){const {error}=await S.sb.from("transactions").delete().eq("id",t.id);S.confirmId=null;if(error)return toast(errMsg(error));toast("Dihapus.");await loadAll();viewHistory()}},"Ya, hapus"),h("button",{type:"button",class:"btn ghost",style:"min-height:36px",onclick(){S.confirmId=null;viewHistory()}},"Batal"))
-          :h("button",{type:"button",class:"del",onclick(){S.confirmId=t.id;viewHistory()}},"Hapus"))))]}).flat()
+          :[h("button",{type:"button",class:"del edit",onclick(){S.form={id:t.id,book:t.book,kind:t.kind,cat:t.category,amt:Number(t.amount),note:t.note||"",date:t.tx_date};S.tab="catat";render();scrollTo(0,0)}},"Ubah"),
+            h("button",{type:"button",class:"del",onclick(){S.confirmId=t.id;viewHistory()}},"Hapus")])))]}).flat()
     :[h("p",{class:"empty",text:"Belum ada catatan di bulan ini."})];
   const tIn=list.filter(t=>t.kind==="masuk").reduce((s,t)=>s+Number(t.amount),0),tOut=list.filter(t=>t.kind==="keluar").reduce((s,t)=>s+Number(t.amount),0);
+  const exportBtn=list.length?h("button",{type:"button",class:"btn ghost",onclick(){
+    // ";" karena Excel versi Indonesia memakai koma untuk desimal; awalan ' menahan rumus (=,+,-,@) di catatan.
+    const cell=v=>{let s=String(v??"");if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+    const rows=[["Tanggal","Buku","Jenis","Kategori","Jumlah","Catatan","Dicatat oleh"],...list.map(t=>[t.tx_date,t.book,t.kind,t.category,Number(t.amount),t.note,S.members[t.created_by]||"Anggota"])];
+    const a=h("a",{href:URL.createObjectURL(new Blob(["﻿"+rows.map(r=>r.map(cell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"})),download:`dompet-koi-${S.ym.y}-${pad(S.ym.m+1)}${S.filter==="semua"?"":"-"+S.filter}.csv`});
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast("File Excel tersimpan.")}},"Simpan ke Excel (CSV)"):null;
   mount(h("h1",{text:"Riwayat"}),monthNav(),seg,
     h("div",{class:"grid2"},h("div",{class:"card"},h("p",{class:"small muted",text:"Masuk"}),h("div",{class:"big",style:"color:var(--good)",text:short(tIn)})),h("div",{class:"card"},h("p",{class:"small muted",text:"Keluar"}),h("div",{class:"big",text:short(tOut)}))),
-    h("div",{class:"card",style:"gap:0"},body));
+    h("div",{class:"card",style:"gap:0"},body),exportBtn);
 }
 
 /* ---------- anggaran ---------- */
