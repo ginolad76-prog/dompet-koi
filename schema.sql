@@ -109,7 +109,9 @@ grant execute on function public.is_member(uuid) to authenticated;
 -- Siapa boleh melihat baris mana tetap diatur oleh RLS di atas.
 grant usage on schema public to authenticated;
 grant select, update on public.households to authenticated;
-grant select, update on public.members to authenticated;
+-- Hanya display_name: kalau household_id boleh diubah, anggota bisa pindah ke rumah tangga lain.
+revoke update on public.members from authenticated;
+grant select, update (display_name) on public.members to authenticated;
 grant select, insert, update, delete on public.transactions to authenticated;
 grant select, insert, update, delete on public.budgets to authenticated;
 -- Akses admin (secret key) untuk mencatat transaksi atas nama pemilik.
