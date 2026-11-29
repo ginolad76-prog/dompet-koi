@@ -92,6 +92,14 @@ nav.tabs button.add{color:#fff;background:var(--koi)}
 .brand img{width:36px;height:36px;border-radius:9px}
 .code{font:600 28px var(--f-mono);letter-spacing:.2em;color:var(--koi)}
 .empty{padding:20px 0;text-align:center;color:var(--muted)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;font-size:11px}
+.cal i{font-style:normal;text-align:center;color:var(--muted);padding-bottom:4px}
+.cal button{display:grid;align-content:start;gap:1px;min-height:52px;padding:4px 2px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;color:var(--ink);font:inherit;font-size:10.5px;overflow:hidden}
+.cal button.has{background:var(--paper);border-color:var(--koi-2)}
+.cal small{font-family:var(--f-mono);font-size:9.5px;white-space:nowrap}
+@keyframes koi{0%{transform:translateX(-30px) rotate(-10deg)}50%{transform:translateX(30px) rotate(10deg)}100%{transform:translateX(-30px) rotate(-10deg)}}
+.koi-win{display:inline-block;animation:koi 3s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.koi-win{animation:none}}
 @media (min-width:800px){.app{max-width:760px}.icons{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .chart{position:relative;display:flex;align-items:flex-end;gap:2px;height:90px;border-bottom:1px solid var(--line)}
 .chart b{flex:1;min-height:1px;background:color-mix(in srgb,var(--marun) 55%,var(--paper));border-radius:2px 2px 0 0}
@@ -131,7 +139,7 @@ function monthRange(){const {y,m}=S.ym;const last=new Date(y,m+1,0).getDate();re
 function rp(n){return "Rp"+Math.round(n).toLocaleString("id-ID")}
 function short(n){const a=Math.abs(n);if(a>=1e6)return "Rp"+(n/1e6).toLocaleString("id-ID",{maximumFractionDigits:1})+" jt";if(a>=1e3)return "Rp"+Math.round(n/1e3).toLocaleString("id-ID")+" rb";return rp(n)}
 function digits(s){return Number(String(s).replace(/[^\d]/g,""))||0}
-function h(tag,attrs,...kids){const el=document.createElement(tag);for(const k in attrs||{}){const v=attrs[k];if(v==null||v===false)continue;if(k.startsWith("on"))el.addEventListener(k.slice(2),v);else if(k==="class")el.className=v;else if(k==="text")el.textContent=v;else el.setAttribute(k,v===true?"":v)}for(const c of kids.flat()){if(c==null||c===false)continue;el.append(c.nodeType?c:document.createTextNode(String(c)))}return el}
+function h(tag,attrs,...kids){const el=document.createElement(tag);for(const k in attrs||{}){const v=attrs[k];if(v==null||v===false)continue;if(k.startsWith("on"))el.addEventListener(k.slice(2),v);else if(k==="class")el.className=v;else if(k==="text")el.textContent=v;else el.setAttribute(k,v===true?"":v)}for(const c of kids.flat(Infinity)){if(c==null||c===false)continue;el.append(c.nodeType?c:document.createTextNode(String(c)))}return el}
 function toast(msg){toastEl.textContent=msg;toastEl.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>toastEl.hidden=true,2600)}
 function errMsg(e){const m=(e&&(e.message||e.error_description))||String(e);
   if(/Invalid login/i.test(m))return "Email atau kata sandi salah.";
@@ -218,7 +226,7 @@ async function loadAll(){
     S.sb.from("transactions").select("amount").eq("household_id",S.hh.id).eq("category",LOAN_CAT).eq("kind","keluar"),
     // kode undangan berganti setelah dipakai (migrasi-2), jadi muat ulang rumah tangga
     S.sb.from("households").select("*").eq("id",S.hh.id).single(),
-    S.sb.from("transactions").select("book,kind,amount").eq("household_id",S.hh.id).gte("tx_date",pa).lt("tx_date",a)]);
+    S.sb.from("transactions").select("book,kind,amount,tx_date").eq("household_id",S.hh.id).gte("tx_date",pa).lt("tx_date",a)]);
   for(const r of [tx,mem,bud,loan,hh,prev])if(r.error){toast(errMsg(r.error));}
   if(hh.data)S.hh=hh.data;
   const [rec,goals,debts]=await Promise.all([S.sb.from("recurring").select("*").eq("household_id",S.hh.id).order("day_of_month"),
@@ -228,7 +236,7 @@ async function loadAll(){
   const me=(mem.data||[]).find(m=>m.user_id===S.user.id);
   S.role=me&&me.role||"penuh";S.hasRoles=!!(me&&"role" in me);S.roles=Object.fromEntries((mem.data||[]).map(m=>[m.user_id,m.role||"penuh"]));
   const ps=f=>(prev.data||[]).filter(f).reduce((s,t)=>s+Number(t.amount),0);
-  S.prev={fam:ps(t=>t.book==="keluarga"&&t.kind==="keluar"),shopIn:ps(t=>t.book==="toko"&&t.kind==="masuk")};
+  S.prev={fam:ps(t=>t.book==="keluarga"&&t.kind==="keluar"),shopIn:ps(t=>t.book==="toko"&&t.kind==="masuk"),rows:prev.data||[]};
   S.txs=tx.data||[];S.members=Object.fromEntries((mem.data||[]).map(m=>[m.user_id,m.display_name]));
   S.budgets=Object.fromEntries((bud.data||[]).map(x=>[x.category,Number(x.amount)]));
   S.loanPaid=(loan.data||[]).reduce((s,x)=>s+Number(x.amount),0);
@@ -302,6 +310,11 @@ function viewSummary(){
   // Minggu ini = 7 hari terakhir sampai hari ini (dalam bulan yang dibuka).
   const wkFrom=isNow?pad(Math.max(1,daysSoFar-6)):null;
   const wk=f=>isNow?sum(t=>f(t)&&t.tx_date.slice(8)>=wkFrom&&t.tx_date.slice(8)<=pad(daysSoFar)):0;
+  // Omzet 7 hari terakhir vs 7 hari sebelumnya (bisa menyeberang ke bulan lalu).
+  const dstr=n=>{const x=new Date();x.setDate(x.getDate()-n);return x.getFullYear()+"-"+pad(x.getMonth()+1)+"-"+pad(x.getDate())};
+  const shopRows=[...S.txs,...(S.prev.rows||[])].filter(t=>t.book==="toko"&&t.kind==="masuk");
+  const wsum=(a,b)=>shopRows.filter(t=>t.tx_date>=dstr(a)&&t.tx_date<=dstr(b)).reduce((s,t)=>s+Number(t.amount),0);
+  const thisWk=isNow?wsum(6,0):0,lastWk=isNow?wsum(13,7):0;
   const byMem={};S.txs.forEach(t=>{const m=byMem[t.created_by]=byMem[t.created_by]||{n:0,keluar:0,masuk:0};m.n++;m[t.kind]+=Number(t.amount)});
   const takeHome=sum(t=>t.book==="keluarga"&&t.kind==="masuk"&&t.category==="Ambil dari Toko Teh");
   const ojol=sum(t=>t.book==="toko"&&t.kind==="masuk"&&t.category==="GoFood / Grab"),fee=Number(S.hh.ojol_fee_pct)||0;
@@ -322,6 +335,7 @@ function viewSummary(){
       h("div",{class:"chart",style:"height:110px"},mo.map((x,i)=>h("div",{style:"flex:1;display:flex;gap:1px;align-items:flex-end;height:100%",title:BULAN[i]},
         h("b",{class:"hit",style:`height:${x.fam/pk*100}%`}),h("b",{style:`height:${x.shop/pk*100}%`})))),
       h("div",{class:"row between small muted"},h("span",{text:"Jan"}),h("span",{text:"Des"})),
+      (()=>{const yShop=mo.reduce((s,x)=>s+x.shop,0);return h("p",{class:"small muted",text:`Omzet toko ${y}: ${rp(yShop)}. Perkiraan PPh final 0,5% (orang pribadi, omzet di atas Rp500 jt/tahun, PP 55/2022): ${rp(Math.max(0,yShop-5e8)*0.005)}. Perkiraan saja, pastikan ke konsultan pajak.`})})(),
       ...Object.entries(cat).sort((a,b)=>b[1]-a[1]).map(([c,v])=>h("div",{class:"row between small"},h("span",{text:c}),h("span",{class:"num",text:rp(v)}))))};
   mount(
     needBackup?h("div",{class:"card",style:"border-color:var(--warn)"},h("p",{class:"small",text:"Sudah lebih dari 30 hari belum simpan cadangan. Buka Riwayat lalu tekan Simpan ke Excel."})):null,
@@ -341,12 +355,14 @@ function viewSummary(){
         h("div",null,h("p",{class:"small muted",text:"Omzet"}),h("div",{class:"big",text:short(shopIn)})),
         h("div",null,h("p",{class:"small muted",text:"Belanja toko"}),h("div",{class:"big",text:short(shopOut)}))),
       daysSoFar?[meter(shopIn,shopTarget),h("p",{class:"small muted",text:`Target ${daysSoFar} hari: ${rp(shopTarget)} · rata-rata ${rp(shopIn/daysSoFar)}/hari · untung bersih ${rp(shopIn-shopOut)} (setelah gaji, sewa, bahan)`})]:h("p",{class:"small muted",text:"Bulan ini belum berjalan."}),
-      chart,vsPrev("Omzet",shopIn,S.prev.shopIn),
+      chart,shopTarget&&shopIn>=shopTarget?h("p",{class:"small",style:"color:var(--good)"},h("span",{class:"koi-win","aria-hidden":"true"},"🐟")," Target omzet tercapai!"):null,
+      vsPrev("Omzet",shopIn,S.prev.shopIn),
       ojol&&fee?h("p",{class:"small muted",text:`GoFood/Grab ${rp(ojol)}, setelah potongan ${fee}% tinggal ${rp(ojol*(1-fee/100))}.`}):null,
       takeHome?h("p",{class:"small muted",text:`Diambil untuk keluarga: ${rp(takeHome)}.`}):null),
     isNow&&daysSoFar?h("div",{class:"card"},h("h2",{text:"7 hari terakhir"}),h("div",{class:"grid2"},
       h("div",null,h("p",{class:"small muted",text:"Keluar keluarga"}),h("div",{class:"big",text:short(wk(t=>t.book==="keluarga"&&t.kind==="keluar"))})),
-      h("div",null,h("p",{class:"small muted",text:"Omzet toko"}),h("div",{class:"big",text:short(wk(t=>t.book==="toko"&&t.kind==="masuk"))})))):null,
+      h("div",null,h("p",{class:"small muted",text:"Omzet toko"}),h("div",{class:"big",text:short(thisWk)}))),
+      lastWk?h("p",{class:"small muted",text:`Omzet ${thisWk>=lastWk?"naik":"turun"} ${Math.round(Math.abs(thisWk-lastWk)/lastWk*100)}% dari 7 hari sebelumnya (${short(lastWk)}).`}):null):null,
     Object.keys(byMem).length>1?h("div",{class:"card"},h("h2",{text:"Siapa mencatat apa"}),Object.entries(byMem).map(([id,m])=>h("div",{class:"row between small"},
       h("span",{text:`${S.members[id]||(id==="null"?"Admin (Claude)":"Anggota")} · ${m.n} catatan`}),h("span",{class:"num",text:`−${short(m.keluar)} / +${short(m.masuk)}`})))):null,
     top5.length?h("div",{class:"card",style:"gap:0"},h("h2",{style:"margin-bottom:6px",text:"5 pengeluaran terbesar"}),
@@ -413,16 +429,33 @@ function viewHistory(){
   const memIds=Object.keys(S.members);
   const memSel=memIds.length>1?h("select",{"aria-label":"Dicatat oleh",onchange(){S.hmem=this.value;draw()}},opt("","Semua orang",S.hmem||""),memIds.map(id=>opt(id,S.members[id],S.hmem))):null;
   const sortSel=h("select",{"aria-label":"Urutkan",onchange(){S.hsort=this.value;draw()}},[["","Terbaru"],["besar","Terbesar"],["kecil","Terkecil"]].map(([v,l])=>opt(v,l,S.hsort||"")));
-  const totals=h("div",{class:"grid2"}),listBox=h("div",{class:"card",style:"gap:0"}),exportBox=h("div");
-  mount(h("h1",{text:"Riwayat"}),monthNav(),seg,q,h("div",{class:"grid2"},catSel,memSel||sortSel),memSel?sortSel:null,totals,listBox,exportBox);
+  const totals=h("div",{class:"grid2"}),listBox=h("div",{class:"card",style:"gap:0"}),exportBox=h("div"),chipBox=h("div",{class:"quick"});
+  const hasFlags=S.txs.some(t=>"starred" in t); // kolom baru di migrasi-2
+  mount(h("h1",{text:"Riwayat"}),monthNav(),seg,q,h("div",{class:"grid2"},catSel,memSel||sortSel),memSel?sortSel:null,chipBox,totals,listBox,exportBox);
+  const flag=async(t,k)=>{const {error}=await S.sb.from("transactions").update({[k]:!t[k]}).eq("id",t.id);if(error)return toast(errMsg(error));await loadAll();draw()};
+  // #tag di catatan bisa diketuk untuk mencari semua catatan dengan tag itu.
+  const noteEl=n=>h("span",null,"· ",n.split(/(#[\p{L}\d_]+)/u).map(p=>p.startsWith("#")?h("button",{type:"button",class:"del edit",style:"margin:0;padding:0;min-height:0",onclick(){S.q=p;q.value=p;draw()}},p):p));
   draw();
   function draw(){
+  const tags=[...new Set(S.txs.flatMap(t=>(t.note||"").match(/#[\p{L}\d_]+/gu)||[]))];
+  const chip=(label,on,fn)=>h("button",{type:"button","aria-pressed":String(!!on),style:on?"border-color:var(--koi);color:var(--koi)":null,onclick(){fn();draw()}},h("b",{text:label}));
+  chipBox.replaceChildren(...[chip(S.hview==="kal"?"Daftar":"Kalender",false,()=>S.hview=S.hview==="kal"?"":"kal"),
+    S.hday?chip(`Tgl ${Number(S.hday.slice(8))} ✕`,true,()=>S.hday=""):null,
+    hasFlags?chip("★ saja",S.hstar,()=>S.hstar=!S.hstar):null,hasFlags?chip("Belum dicek",S.hunchk,()=>S.hunchk=!S.hunchk):null,
+    ...tags.map(tg=>chip(tg,S.q===tg,()=>{S.q=S.q===tg?"":tg;q.value=S.q}))].filter(Boolean));
+  if(S.hview==="kal"){const [, ,days]=monthRange(),first=new Date(S.ym.y,S.ym.m,1).getDay(),out={},inn={};
+    S.txs.filter(t=>S.filter==="semua"||t.book===S.filter).forEach(t=>{const k=Number(t.tx_date.slice(8));(t.kind==="keluar"?out:inn)[k]=((t.kind==="keluar"?out:inn)[k]||0)+Number(t.amount)});
+    listBox.replaceChildren(h("div",{class:"cal"},HARI.map(d=>h("i",{text:d.slice(0,3)})),Array.from({length:first},()=>h("span")),
+      Array.from({length:days},(_,i)=>{const n=i+1;return h("button",{type:"button",class:out[n]||inn[n]?"has":null,onclick(){S.hday=`${S.ym.y}-${pad(S.ym.m+1)}-${pad(n)}`;S.hview="";draw()}},
+        h("b",{text:String(n)}),out[n]?h("small",{text:"−"+short(out[n]).replace("Rp","")}):null,inn[n]?h("small",{style:"color:var(--good)",text:"+"+short(inn[n]).replace("Rp","")}):null)})));
+    totals.replaceChildren();exportBox.replaceChildren();return}
   let needle=(S.q||"").trim().toLowerCase();
   // ">50000" atau "<10rb" = saring nominal; "rb"/"jt" dihitung.
   const cmp=needle.match(/^([<>])\s*([\d.]+)\s*(rb|jt)?$/);const lim=cmp?(cmp[3]?parseFloat(cmp[2])*(cmp[3]==="jt"?1e6:1e3):digits(cmp[2])):0; // "1.5jt" = 1,5 juta, "50.000" = 50 ribu
   if(cmp)needle="";
   let list=S.txs.filter(t=>(S.filter==="semua"||t.book===S.filter)&&(!S.hcat||t.category===S.hcat)&&(!S.hmem||t.created_by===S.hmem)
     &&(!cmp||(cmp[1]===">"?Number(t.amount)>lim:Number(t.amount)<lim))
+    &&(!S.hday||t.tx_date===S.hday)&&(!S.hstar||t.starred)&&(!S.hunchk||!t.checked)
     &&(!needle||(t.category+" "+(t.note||"")).toLowerCase().includes(needle)));
   const avg={};S.txs.forEach(t=>{const a=avg[t.category]=avg[t.category]||{s:0,n:0};a.s+=Number(t.amount);a.n++});
   const odd=t=>{const a=avg[t.category];return a.n>=3&&Number(t.amount)>3*(a.s-Number(t.amount))/(a.n-1)};
@@ -431,10 +464,13 @@ function viewHistory(){
   const body=Object.keys(groups).length?Object.entries(groups).map(([d,ts])=>{const dt=new Date(d+"T00:00:00");
     return [d?h("div",{class:"day",text:`${HARI[dt.getDay()]}, ${dt.getDate()} ${BULAN[dt.getMonth()].slice(0,3)}`}):null,
       ...ts.map(t=>h("div",{class:"tx"},h("span",{class:"cat",text:t.category}),h("span",{class:"num amt "+t.kind,text:(t.kind==="masuk"?"+":"−")+rp(t.amount)}),
-        h("div",{class:"meta"},h("span",{class:"pill "+t.book,text:t.book==="toko"?"toko":"keluarga"}),h("span",{text:S.members[t.created_by]||"Anggota"}),t.note?h("span",{text:"· "+t.note}):null,
+        h("div",{class:"meta"},h("span",{class:"pill "+t.book,text:t.book==="toko"?"toko":"keluarga"}),h("span",{text:S.members[t.created_by]||"Anggota"}),t.note?noteEl(t.note):null,
+          t.starred?h("span",{style:"color:var(--brass)",text:"★"}):null,t.checked?h("span",{style:"color:var(--good)",text:"✓ dicek"}):null,
           odd(t)?h("span",{style:"color:var(--warn)",text:"· jauh di atas biasanya"}):null,
           S.confirmId===t.id?h("span",{class:"confirm"},h("button",{type:"button",class:"btn danger",style:"min-height:36px",async onclick(){const {error}=await S.sb.from("transactions").delete().eq("id",t.id);S.confirmId=null;if(error)return toast(errMsg(error));toast(S.hasLog?"Dihapus. Bisa dikembalikan di Atur.":"Dihapus.");await loadAll();viewHistory()}},"Ya, hapus"),h("button",{type:"button",class:"btn ghost",style:"min-height:36px",onclick(){S.confirmId=null;viewHistory()}},"Batal"))
-          :S.role==="lihat"?null:[S.rec?h("button",{type:"button",class:"del edit",async onclick(){
+          :S.role==="lihat"?null:[hasFlags?[h("button",{type:"button",class:"del edit","aria-label":t.starred?"Hapus bintang":"Beri bintang",onclick:()=>flag(t,"starred")},t.starred?"★":"☆"),
+              h("button",{type:"button",class:"del edit",onclick:()=>flag(t,"checked")},t.checked?"Belum dicek":"Tandai dicek")]:null,
+            S.rec?h("button",{type:"button",class:"del edit",async onclick(){
               const {error}=await S.sb.from("recurring").insert({household_id:S.hh.id,book:t.book,kind:t.kind,amount:Number(t.amount),category:t.category,note:t.note,
                 day_of_month:Math.min(28,Number(t.tx_date.slice(8))),last_done:t.tx_date.slice(0,8)+"01"});
               if(error)return toast(errMsg(error));await loadAll();toast(`Jadi rutin tiap tanggal ${Math.min(28,Number(t.tx_date.slice(8)))}. Atur di menu Atur.`)}},"Jadikan rutin"):null,
@@ -501,12 +537,21 @@ function viewBudget(){
   const totEl=h("strong",{class:"num"});const upd=()=>{const t=total(),tg=bk==="keluarga"?Number(S.hh.family_target):Infinity;totEl.textContent=rp(t);totEl.style.color=t>tg?"var(--bad)":"";};
   const rows=cats.map(c=>h("label",{for:"b-"+c},c,h("input",{id:"b-"+c,inputmode:"numeric",value:vals[c]?vals[c].toLocaleString("id-ID"):"",placeholder:"0",oninput(){const n=digits(this.value);vals[c]=n;this.value=n?n.toLocaleString("id-ID"):"";upd()}})));
   const btn=h("button",{class:"btn",type:"submit",text:"Simpan anggaran",disabled:S.role!=="penuh"});
+  // Saran: rata-rata pengeluaran 3 bulan penuh terakhir. Hanya mengisi kolom, belum disimpan.
+  const suggest=S.role==="penuh"?h("button",{type:"button",class:"btn ghost",async onclick(){
+    const now=new Date(),from=new Date(now.getFullYear(),now.getMonth()-3,1),to=new Date(now.getFullYear(),now.getMonth(),1);
+    const iso=x=>x.getFullYear()+"-"+pad(x.getMonth()+1)+"-01";
+    const {data,error}=await S.sb.from("transactions").select("category,amount").eq("household_id",S.hh.id).eq("book",bk).eq("kind","keluar").gte("tx_date",iso(from)).lt("tx_date",iso(to));
+    if(error)return toast(errMsg(error));if(!data.length)return toast("Belum ada data 3 bulan terakhir.");
+    const s={};data.forEach(t=>s[t.category]=(s[t.category]||0)+Number(t.amount));
+    cats.forEach((c,i)=>{const v=Math.round((s[c]||0)/3/1000)*1000;vals[c]=v;const inp=rows[i].querySelector?rows[i].querySelectorAll("input")[0]:null;if(inp)inp.value=v?v.toLocaleString("id-ID"):""});
+    upd();toast("Terisi dari rata-rata 3 bulan. Cek lalu Simpan.")}},"Isi dari rata-rata 3 bulan"):null;
   mount(h("h1",{text:"Anggaran"}),bookSeg(bk),
     h("p",{class:"muted small",text:bk==="keluarga"?`Batas per kategori setiap bulan. Totalnya sebaiknya di bawah ${rp(S.hh.family_target)}.`:"Batas belanja toko per kategori setiap bulan."}),
     h("form",{class:"card",async onsubmit(e){e.preventDefault();btn.disabled=true;
       const rowsUp=cats.map(c=>({household_id:S.hh.id,category:c,amount:vals[c]||0}));
       const {error}=await S.sb.from("budgets").upsert(rowsUp);btn.disabled=false;if(error)return toast(errMsg(error));await loadAll();toast("Anggaran tersimpan.")}},
-      ...rows,h("div",{class:"row between"},h("span",{text:"Total"}),totEl),btn));upd();
+      ...rows,h("div",{class:"row between"},h("span",{text:"Total"}),totEl),btn,suggest));upd();
 }
 
 /* ---------- atur ---------- */

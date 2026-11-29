@@ -8,6 +8,10 @@ begin;
 revoke update on public.members from authenticated;
 grant update (display_name) on public.members to authenticated;
 
+-- 1b. Tanda bintang (penting) dan sudah dicek (cocok dengan mutasi rekening).
+alter table public.transactions add column if not exists starred boolean not null default false;
+alter table public.transactions add column if not exists checked boolean not null default false;
+
 -- 2. Log: setiap ubah/hapus transaksi menyimpan isi lamanya.
 create table if not exists public.tx_log (
   id bigserial primary key,
@@ -32,6 +36,8 @@ language plpgsql security definer set search_path = public as $$
 begin
   -- Rumah tangga ikut terhapus (cascade): tidak ada yang perlu dicatat.
   if not exists (select 1 from households where id = old.household_id) then return null; end if;
+  -- Hanya tanda bintang/sudah dicek yang berubah: tidak perlu dicatat.
+  if tg_op = 'UPDATE' and (to_jsonb(old) - 'starred' - 'checked') = (to_jsonb(new) - 'starred' - 'checked') then return null; end if;
   insert into tx_log (household_id, tx_id, action, old_row)
   values (old.household_id, old.id, case when tg_op = 'DELETE' then 'hapus' else 'ubah' end, to_jsonb(old));
   return null;
