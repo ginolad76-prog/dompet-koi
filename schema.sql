@@ -125,3 +125,5 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   alter publication supabase_realtime add table public.budgets;
 exception when duplicate_object then null; end $$;
+
+-- Setelah ini jalankan juga migrasi-2-log-undangan.sql (log perubahan + kode undangan sekali pakai).

@@ -147,7 +147,9 @@ async function afterLogin(){
   const {data,error}=await S.sb.from("members").select("household_id,display_name,households(*)").eq("user_id",S.user.id).limit(1);
   if(error){mount(h("div",{class:"card"},h("p",{text:"Gagal memuat data: "+errMsg(error)})));return}
   if(!data||!data.length)return onboardView();
-  S.hh=data[0].households;await loadAll();startRealtime();renderShell();
+  S.hh=data[0].households;
+  S.hasLog=!(await S.sb.from("tx_log").select("id").limit(1)).error; // false sampai migrasi-2 dijalankan
+  await loadAll();startRealtime();renderShell();
 }
 
 /* ---------- auth ---------- */
@@ -177,7 +179,9 @@ function onboardView(){
   const hname=h("input",{id:"hname",value:"Keluarga Tjap Dua Koi"});
   const code=h("input",{id:"code",placeholder:"6 huruf",maxlength:"6",autocapitalize:"characters"});
   const info=h("p",{class:"small muted"});
-  async function run(fn,args){info.textContent="";const {error}=await S.sb.rpc(fn,args);if(error){info.textContent=errMsg(error);return}await afterLogin()}
+  async function run(fn,args){info.textContent="";const {data,error}=await S.sb.rpc(fn,args);if(error){info.textContent=errMsg(error);return}
+    if(fn==="join_household"&&!data){info.textContent="Kode undangan tidak ditemukan.";return} // migrasi-2: kode salah = null
+    await afterLogin()}
   mount(h("h1",{text:"Satu langkah lagi"}),
     h("div",{class:"card"},h("label",{for:"nick"},"Nama panggilanmu (terlihat di catatan)",nick)),
     h("div",{class:"card"},h("h2",{text:"Orang pertama: buat dompet keluarga"}),h("label",{for:"hname"},"Nama",hname),
@@ -190,12 +194,15 @@ function onboardView(){
 /* ---------- data ---------- */
 async function loadAll(){
   const [a,b,c]=monthRange();
-  const [tx,mem,bud,loan]=await Promise.all([
+  const [tx,mem,bud,loan,hh]=await Promise.all([
     S.sb.from("transactions").select("*").eq("household_id",S.hh.id).gte("tx_date",a).lte("tx_date",b).order("tx_date",{ascending:false}).order("created_at",{ascending:false}),
     S.sb.from("members").select("user_id,display_name").eq("household_id",S.hh.id),
     S.sb.from("budgets").select("category,amount").eq("household_id",S.hh.id),
-    S.sb.from("transactions").select("amount").eq("household_id",S.hh.id).eq("category",LOAN_CAT).eq("kind","keluar")]);
-  for(const r of [tx,mem,bud,loan])if(r.error){toast(errMsg(r.error));}
+    S.sb.from("transactions").select("amount").eq("household_id",S.hh.id).eq("category",LOAN_CAT).eq("kind","keluar"),
+    // kode undangan berganti setelah dipakai (migrasi-2), jadi muat ulang rumah tangga
+    S.sb.from("households").select("*").eq("id",S.hh.id).single()]);
+  for(const r of [tx,mem,bud,loan,hh])if(r.error){toast(errMsg(r.error));}
+  if(hh.data)S.hh=hh.data;
   S.txs=tx.data||[];S.members=Object.fromEntries((mem.data||[]).map(m=>[m.user_id,m.display_name]));
   S.budgets=Object.fromEntries((bud.data||[]).map(x=>[x.category,Number(x.amount)]));
   S.loanPaid=(loan.data||[]).reduce((s,x)=>s+Number(x.amount),0);
@@ -303,7 +310,7 @@ function viewHistory(){
     return [h("div",{class:"day",text:`${HARI[dt.getDay()]}, ${dt.getDate()} ${BULAN[dt.getMonth()].slice(0,3)}`}),
       ...ts.map(t=>h("div",{class:"tx"},h("span",{class:"cat",text:t.category}),h("span",{class:"num amt "+t.kind,text:(t.kind==="masuk"?"+":"−")+rp(t.amount)}),
         h("div",{class:"meta"},h("span",{class:"pill "+t.book,text:t.book==="toko"?"toko":"keluarga"}),h("span",{text:S.members[t.created_by]||"Anggota"}),t.note?h("span",{text:"· "+t.note}):null,
-          S.confirmId===t.id?h("span",{class:"confirm"},h("button",{type:"button",class:"btn danger",style:"min-height:36px",async onclick(){const {error}=await S.sb.from("transactions").delete().eq("id",t.id);S.confirmId=null;if(error)return toast(errMsg(error));toast("Dihapus.");await loadAll();viewHistory()}},"Ya, hapus"),h("button",{type:"button",class:"btn ghost",style:"min-height:36px",onclick(){S.confirmId=null;viewHistory()}},"Batal"))
+          S.confirmId===t.id?h("span",{class:"confirm"},h("button",{type:"button",class:"btn danger",style:"min-height:36px",async onclick(){const {error}=await S.sb.from("transactions").delete().eq("id",t.id);S.confirmId=null;if(error)return toast(errMsg(error));toast(S.hasLog?"Dihapus. Bisa dikembalikan di Atur.":"Dihapus.");await loadAll();viewHistory()}},"Ya, hapus"),h("button",{type:"button",class:"btn ghost",style:"min-height:36px",onclick(){S.confirmId=null;viewHistory()}},"Batal"))
           :[h("button",{type:"button",class:"del edit",onclick(){S.form={id:t.id,book:t.book,kind:t.kind,cat:t.category,amt:Number(t.amount),note:t.note||"",date:t.tx_date};S.tab="catat";render();scrollTo(0,0)}},"Ubah"),
             h("button",{type:"button",class:"del",onclick(){S.confirmId=t.id;viewHistory()}},"Hapus")])))]}).flat()
     :[h("p",{class:"empty",text:"Belum ada catatan di bulan ini."})];
@@ -340,6 +347,7 @@ function viewSettings(){
   const st=h("input",{id:"st",inputmode:"numeric",value:Number(S.hh.shop_daily_target).toLocaleString("id-ID"),oninput(){const n=digits(this.value);this.value=n?n.toLocaleString("id-ID"):""}});
   const lt=h("input",{id:"lt",inputmode:"numeric",value:Number(S.hh.loan_total).toLocaleString("id-ID"),oninput(){const n=digits(this.value);this.value=n?n.toLocaleString("id-ID"):""}});
   const codeEl=h("div",{class:"code",text:S.hh.invite_code});
+  const logBox=h("div");
   mount(h("h1",{text:"Atur"}),
     h("div",{class:"card"},h("h2",{text:"Ajak pasangan"}),h("p",{class:"small muted",text:"Pasanganmu daftar di website ini dengan emailnya sendiri, lalu pilih Gabung dan masukkan kode ini."}),codeEl,
       h("button",{type:"button",class:"btn ghost",onclick(){navigator.clipboard?.writeText(S.hh.invite_code).then(()=>toast("Kode disalin.")).catch(()=>toast("Salin manual: "+S.hh.invite_code))}},"Salin kode"),
@@ -349,7 +357,23 @@ function viewSettings(){
       const r2=await S.sb.from("households").update({family_target:digits(ft.value),shop_daily_target:digits(st.value),loan_total:digits(lt.value)}).eq("id",S.hh.id).select().single();
       if(r1.error||r2.error)return toast(errMsg(r1.error||r2.error));S.hh=r2.data;await loadAll();toast("Tersimpan.")}},
       h("h2",{text:"Target"}),h("label",{for:"nick2"},"Nama panggilanmu",nick),h("label",{for:"ft"},"Batas pengeluaran keluarga per bulan",ft),h("label",{for:"st"},"Target omzet toko per hari",st),h("label",{for:"lt"},"Total pinjaman mama",lt),h("button",{class:"btn",type:"submit"},"Simpan")),
+    logBox,
     h("div",{class:"card"},h("p",{class:"small muted",text:"Masuk sebagai "+S.user.email}),h("button",{type:"button",class:"btn ghost",onclick:()=>S.sb.auth.signOut()},"Keluar")));
+  fillLog(logBox);
+}
+async function fillLog(box){
+  const {data,error}=await S.sb.from("tx_log").select("id,action,old_row,by_user,at,restored_at").eq("household_id",S.hh.id).order("at",{ascending:false}).limit(30);
+  if(error||!box.isConnected)return; // tabel belum ada: migrasi-2 belum dijalankan
+  const when=d=>new Date(d).toLocaleString("id-ID",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+  box.replaceChildren(h("div",{class:"card",style:"gap:0"},h("h2",{text:"Riwayat perubahan"}),
+    h("p",{class:"small muted",style:"margin-bottom:8px",text:"Transaksi yang diubah atau dihapus. Tekan Kembalikan untuk membatalkannya."}),
+    data.length?data.map(l=>{const o=l.old_row;return h("div",{class:"tx"},
+      h("span",{class:"cat",text:(l.action==="hapus"?"Dihapus: ":"Diubah: ")+o.category}),h("span",{class:"num amt "+o.kind,text:rp(o.amount)}),
+      h("div",{class:"meta"},h("span",{text:when(l.at)}),h("span",{text:l.by_user?S.members[l.by_user]||"Anggota":"Admin (Claude)"}),
+        l.restored_at?h("span",{text:"· sudah dikembalikan"})
+        :h("button",{type:"button",class:"del edit",async onclick(){this.disabled=true;const {error}=await S.sb.rpc("restore_tx",{p_log:l.id});
+          if(error){this.disabled=false;return toast(errMsg(error))}toast("Dikembalikan.");await loadAll();fillLog(box)}},"Kembalikan")))})
+    :h("p",{class:"empty",text:"Belum ada perubahan."})));
 }
 
 start().catch(e=>mount(h("div",{class:"card"},h("p",{text:"Ada masalah: "+errMsg(e)}))));
