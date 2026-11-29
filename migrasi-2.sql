@@ -169,4 +169,26 @@ create policy rec_read on public.recurring for select using (public.is_member(ho
 create policy rec_write on public.recurring for all using (public.can_write(household_id)) with check (public.can_write(household_id));
 grant select, insert, update, delete on public.recurring to authenticated, service_role;
 
+-- 6. Potongan GoFood/Grab dalam persen (diisi di menu Atur).
+alter table public.households add column if not exists ojol_fee_pct numeric(4,1) not null default 0;
+do $$ begin
+  alter table public.households add constraint households_ojol_fee_check check (ojol_fee_pct between 0 and 50);
+exception when duplicate_object then null; end $$;
+
+-- 7. Keluarkan anggota (hanya anggota penuh, tidak bisa mengeluarkan diri sendiri).
+--    Transaksi yang pernah dia catat tetap ada. Bisa gabung lagi kalau diberi kode baru.
+create or replace function public.remove_member(p_user uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare h uuid;
+begin
+  select household_id into h from members where user_id = auth.uid() limit 1;
+  if h is null or not is_owner(h) then raise exception 'Hanya anggota penuh yang bisa mengeluarkan anggota'; end if;
+  if p_user = auth.uid() then raise exception 'Tidak bisa mengeluarkan diri sendiri'; end if;
+  delete from members where household_id = h and user_id = p_user;
+  -- Kode lama mungkin sudah dia lihat: ganti supaya tidak bisa langsung gabung lagi.
+  update households set invite_code = upper(substr(md5(random()::text || clock_timestamp()::text), 1, 6)) where id = h;
+end $$;
+revoke all on function public.remove_member(uuid) from public, anon;
+grant execute on function public.remove_member(uuid) to authenticated;
+
 commit;

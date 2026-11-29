@@ -40,6 +40,8 @@ create policy bud_all on public.budgets for all
 drop policy if exists hh_update on public.households;
 create policy hh_update on public.households for update using (public.is_member(id)) with check (public.is_member(id));
 drop function if exists public.set_member_role(uuid, text);
+drop function if exists public.remove_member(uuid);
+-- Kolom households.ojol_fee_pct dibiarkan (berisi pengaturan). Hapus manual: alter table public.households drop column ojol_fee_pct;
 -- recurring masih memakai can_write; ganti dulu ke is_member sebelum fungsinya dihapus.
 drop policy if exists rec_write on public.recurring;
 create policy rec_write on public.recurring for all using (public.is_member(household_id)) with check (public.is_member(household_id));
